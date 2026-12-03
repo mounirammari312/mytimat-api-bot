@@ -8,6 +8,7 @@ from flask import Flask, jsonify, request
 import requests
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 # استيراد محرك التخفي وانتحال بصمة TLS/JA3 مع Fallback لمكتبة requests
 try:
