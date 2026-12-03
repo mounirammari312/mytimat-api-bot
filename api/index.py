@@ -8,7 +8,6 @@ from flask import Flask, jsonify, request
 import requests
 import json
 import re
-from concurrent.futures import ThreadPoolExecutor
 
 # استيراد محرك التخفي وانتحال بصمة TLS/JA3 مع Fallback لمكتبة requests
 try:
@@ -618,7 +617,7 @@ def get_config():
                 'name': 'vixsrc',
                 'label': 'Vixsrc',
                 'rank': 3,
-                'enabled': False,
+                'enabled': True,
                 'kind': 'tmdb_embed',
                 'parser': 'vixsrc',
                 'playback_mode': 'direct',     # master m3u8 يحمل tokenه في الرابط
@@ -651,7 +650,7 @@ def get_config():
                 'name': 'vidfast',
                 'label': 'Vidfast',
                 'rank': 4,
-                'enabled': False,
+                'enabled': True,
                 'kind': 'tmdb_embed',
                 'parser': 'vidfast',           # القاعدة المرحلية (stage1 → stage2 → dec)
                 'playback_mode': 'proxy',      # m3u8 يحتاج Referer/Origin على كل مقطع
@@ -681,7 +680,7 @@ def get_config():
                 'name': 'vidcore',
                 'label': 'Vidcore',
                 'rank': 5,
-                'enabled': False,
+                'enabled': True,
                 'kind': 'tmdb_embed',
                 'parser': 'vidfast',           # نفس القاعدة المرحلية العامة
                 'playback_mode': 'proxy',
