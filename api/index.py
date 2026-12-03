@@ -617,7 +617,7 @@ def get_config():
                 'name': 'vixsrc',
                 'label': 'Vixsrc',
                 'rank': 3,
-                'enabled': False,
+                'enabled': True,
                 'kind': 'tmdb_embed',
                 'parser': 'vixsrc',
                 'playback_mode': 'direct',     # master m3u8 يحمل tokenه في الرابط
@@ -650,7 +650,7 @@ def get_config():
                 'name': 'vidfast',
                 'label': 'Vidfast',
                 'rank': 4,
-                'enabled': False,
+                'enabled': True,
                 'kind': 'tmdb_embed',
                 'parser': 'vidfast',           # القاعدة المرحلية (stage1 → stage2 → dec)
                 'playback_mode': 'proxy',      # m3u8 يحتاج Referer/Origin على كل مقطع
@@ -680,7 +680,7 @@ def get_config():
                 'name': 'vidcore',
                 'label': 'Vidcore',
                 'rank': 5,
-                'enabled': False,
+                'enabled': True,
                 'kind': 'tmdb_embed',
                 'parser': 'vidfast',           # نفس القاعدة المرحلية العامة
                 'playback_mode': 'proxy',
@@ -732,10 +732,10 @@ def get_config():
         'hybrid_catalog': {
             'enabled': True,
             'tmdb_match': True,          # المطابقة العكسية مع TMDB مفعّلة
-            'match_limit': 20,           # أقصى بطاقات تُطابق لكل صف (Budget)
-            'row_item_limit': 20,        # أقصى بطاقة في الصف بعد الدمج
+            'match_limit': 40,           # أقصى بطاقات تُطابق لكل صف (Budget)
+            'row_item_limit': 40,        # أقصى بطاقة في الصف بعد الدمج
             'cache_ttl_sec': 12 * 3600,  # صلاحية كاش الصف الجماعي
-            'search_provider_limit': 10, # حد بطاقات البحث الموحّد للمزودين
+            'search_provider_limit': 25, # حد بطاقات البحث الموحّد للمزودين
             # تنظيف عناوين البطاقات قبل مطابقة TMDB (يُطبَّق بالترتيب)
             'title_clean': [
                 r'^مشاهدة\s+',
@@ -1075,7 +1075,12 @@ def get_catalog():
     # v3.1.47 — لغة المحتوى (توجيه المالك) + مفتاح كاش لكل لغة.
     lang = normalize_lang(request.args.get('lang', ''))
 
-    cache_key = f'catalog:{cat_type}:{page}:{section}:{category}:{year}:{lang}'
+    try:
+        req_page = max(1, int(page))
+    except Exception:
+        req_page = 1
+
+    cache_key = f'catalog_v2:{cat_type}:{req_page}:{section}:{category}:{year}:{lang}'
     cached = get_cached(cache_key)
     if cached is not None:
         return jsonify(cached)
@@ -1086,7 +1091,7 @@ def get_catalog():
     discover_params = {
         'api_key': TMDB_API_KEY,
         'language': lang,
-        'page': page,
+        'page': str(req_page),
         'sort_by': 'popularity.desc',
         'include_adult': 'false',
     }
@@ -1116,17 +1121,35 @@ def get_catalog():
 
     try:
         discover_url = f'{TMDB_BASE_URL}/discover/{tmdb_type}'
-        # v13.6: إعادة محاولة واحدة محترمة قبل إعلان 502 — أول 429 عابرة
-        # كانت تقتل الصفحة 2+ ويظن التطبيق أنها نهاية القائمة فيوقف التمرير.
-        res = tmdb_get(discover_url, params=discover_params, timeout=4)
-        if res is None or res.status_code != 200:
-            code = res.status_code if res is not None else 'network-error'
-            return jsonify({'status': 'error', 'message': f'TMDB returned {code}'}), 502
+        tmdb_pages = [(req_page - 1) * 3 + 1, (req_page - 1) * 3 + 2, (req_page - 1) * 3 + 3]
 
-        data = res.json()
-        results = data.get('results', [])
-        total_pages = data.get('total_pages', 1)
-        current_page = data.get('page', int(page))
+        def fetch_cat_page(p_num):
+            p_params = dict(discover_params, page=str(p_num))
+            r = tmdb_get(discover_url, params=p_params, timeout=4)
+            if r is not None and r.status_code == 200:
+                return r.json()
+            return None
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            page_payloads = list(pool.map(fetch_cat_page, tmdb_pages))
+
+        valid_payloads = [d for d in page_payloads if d is not None]
+        if not valid_payloads:
+            return jsonify({'status': 'error', 'message': 'TMDB returned network-error'}), 502
+
+        results = []
+        seen_ids = set()
+        raw_total_pages = 1
+        for d in valid_payloads:
+            raw_total_pages = max(raw_total_pages, int(d.get('total_pages', 1) or 1))
+            for r in d.get('results', []):
+                rid = r.get('id')
+                if rid not in seen_ids:
+                    seen_ids.add(rid)
+                    results.append(r)
+
+        total_pages = max(1, (raw_total_pages + 2) // 3)
+        current_page = req_page
 
         # Build items with the same shape as /api/home and the old Akwam parser
         items = []
@@ -1189,24 +1212,37 @@ def search():
 
     # v3.1.47 — لغة المحتوى + مفتاح كاش لكل لغة.
     lang = normalize_lang(request.args.get('lang', ''))
-    cache_key = f'search:{query.lower().strip()}:{lang}'
+    cache_key = f'search_v2:{query.lower().strip()}:{lang}'
     cached = get_cached(cache_key)
     if cached is not None:
         return jsonify(cached)
 
     try:
-        search_url = f'{TMDB_BASE_URL}/search/multi?api_key={TMDB_API_KEY}&query={quote(query)}&language={lang}'
-        # v13.6: إعادة محاولة واحدة — كان فشل TMDB يعني سقوط كل مطابقات
-        # الصف العربي جماعياً في أوقات الذروة (حتى 80 استعلاماً/جلسة).
-        res = tmdb_get(search_url, timeout=5)
+        def fetch_search_page(p_num):
+            s_url = f'{TMDB_BASE_URL}/search/multi?api_key={TMDB_API_KEY}&query={quote(query)}&language={lang}&page={p_num}'
+            r = tmdb_get(s_url, timeout=5)
+            if r is not None and r.status_code == 200:
+                return r.json().get('results', [])
+            return None
 
-        if res is None or res.status_code != 200:
-            # v13.6: فشل الشبكة ≠ «لا نتائج» — partial:true يتيح للتطبيق
-            # (v3.1.74) إعادة المحاولة بدل اعتباره نهائياً. متوافق رجعياً.
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            page_lists = list(pool.map(fetch_search_page, [1, 2, 3]))
+
+        valid_lists = [lst for lst in page_lists if lst is not None]
+        if not valid_lists:
             return jsonify({'status': 'success', 'data': [], 'partial': True})
 
+        raw_results = []
+        seen_search = set()
+        for lst in valid_lists:
+            for it in lst:
+                key = (it.get('media_type'), it.get('id'))
+                if key not in seen_search:
+                    seen_search.add(key)
+                    raw_results.append(it)
+
         items = []
-        for item in res.json().get('results', []):
+        for item in raw_results:
             m_type = item.get('media_type')
             if m_type in ['movie', 'tv']:
                 vote_avg = item.get('vote_average')
