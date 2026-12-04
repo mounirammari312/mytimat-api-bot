@@ -8,6 +8,7 @@ from flask import Flask, jsonify, request
 import requests
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 # استيراد محرك التخفي وانتحال بصمة TLS/JA3 مع Fallback لمكتبة requests
 try:
@@ -810,158 +811,127 @@ def get_config():
 def get_home():
     # v3.1.47 — لغة المحتوى (lang من التطبيق؛ الافتراضي ar-SA كما كان).
     lang = normalize_lang(request.args.get('lang', ''))
-    CACHE_KEY = f'home_data_v7:{lang}'
+    CACHE_KEY = f'home_data_v8:{lang}'
     cached = get_cached(CACHE_KEY)
     if cached is not None:
         return jsonify(cached)
 
     try:
-        trending_movies = []
-        trending_tv = []
-        top_rated_movies = []
-        action_movies = []
-        family_animation = []
-        kdrama_series = []
+        def _fetch_json(u):
+            try:
+                r = tmdb_get(u, timeout=5)
+                if r is not None and r.status_code == 200:
+                    return r.json().get('results', [])
+            except Exception:
+                pass
+            return []
 
-        try:
-            # v13.6: عبر tmdb_get — مهلة/429 عابرة كانت تُسقط قسماً
-            # كاملاً ثم يُخزّن الناقص 6 ساعات لكل المستخدمين.
-            m_res = tmdb_get(
-                f'{TMDB_BASE_URL}/trending/movie/week?api_key={TMDB_API_KEY}&language={lang}',
-                timeout=2.5
-            )
-            if m_res is not None and m_res.status_code == 200:
-                trending_movies = [
-                    {
-                        'id': str(m.get('id', '')),
-                        'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(m.get('original_title') or m.get('title', '')))}",
-                        'title': m.get('title') or m.get('original_title', ''),
-                        'original_title': m.get('original_title', ''),
-                        'poster': format_poster(m.get('poster_path')),
-                        'backdrop': format_backdrop(m.get('backdrop_path') or m.get('poster_path')),
-                        'rating': round(m.get('vote_average', 0), 1),
-                        'tags': ['TMDB', str(m.get('release_date', ''))[:4] if m.get('release_date') else '2026'],
-                        'type': 'movie',
-                    }
-                    for m in m_res.json().get('results', [])[:10]
-                    if m.get('poster_path')
-                ]
-        except Exception as e:
-            print(f"⚠️ Trending Movies Error: {e}")
+        urls = {
+            'trending_movies': f'{TMDB_BASE_URL}/trending/movie/week?api_key={TMDB_API_KEY}&language={lang}',
+            'trending_tv': f'{TMDB_BASE_URL}/trending/tv/week?api_key={TMDB_API_KEY}&language={lang}',
+            'top_rated': f'{TMDB_BASE_URL}/movie/top_rated?api_key={TMDB_API_KEY}&language={lang}',
+            'action': f'{TMDB_BASE_URL}/discover/movie?api_key={TMDB_API_KEY}&with_genres=28&sort_by=popularity.desc&language={lang}',
+            'family': f'{TMDB_BASE_URL}/discover/movie?api_key={TMDB_API_KEY}&with_genres=16,10751&sort_by=popularity.desc&language={lang}',
+            'kdrama': f'{TMDB_BASE_URL}/discover/tv?api_key={TMDB_API_KEY}&with_original_language=ko&sort_by=popularity.desc&language={lang}',
+        }
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            fetched = dict(zip(urls.keys(), pool.map(_fetch_json, urls.values())))
 
-        try:
-            t_res = tmdb_get(
-                f'{TMDB_BASE_URL}/trending/tv/week?api_key={TMDB_API_KEY}&language={lang}',
-                timeout=2.5
-            )
-            if t_res is not None and t_res.status_code == 200:
-                trending_tv = [
-                    {
-                        'id': str(t.get('id', '')),
-                        'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(t.get('original_name') or t.get('name', '')))}",
-                        'title': t.get('name') or t.get('original_name', ''),
-                        'original_title': t.get('original_name', ''),
-                        'poster': format_poster(t.get('poster_path')),
-                        'backdrop': format_backdrop(t.get('backdrop_path') or t.get('poster_path')),
-                        'rating': round(t.get('vote_average', 0), 1),
-                        'tags': ['TMDB', str(t.get('first_air_date', ''))[:4] if t.get('first_air_date') else '2026'],
-                        'type': 'tv',
-                    }
-                    for t in t_res.json().get('results', [])[:10]
-                    if t.get('poster_path')
-                ]
-        except Exception as e:
-            print(f"⚠️ Trending TV Error: {e}")
+        trending_movies = [
+            {
+                'id': str(m.get('id', '')),
+                'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(m.get('original_title') or m.get('title', '')))}",
+                'title': m.get('title') or m.get('original_title', ''),
+                'original_title': m.get('original_title', ''),
+                'poster': format_poster(m.get('poster_path')),
+                'backdrop': format_backdrop(m.get('backdrop_path') or m.get('poster_path')),
+                'rating': round(m.get('vote_average', 0), 1),
+                'tags': ['TMDB', str(m.get('release_date', ''))[:4] if m.get('release_date') else '2026'],
+                'type': 'movie',
+            }
+            for m in fetched['trending_movies'][:20]
+            if m.get('poster_path')
+        ]
 
-        try:
-            top_res = tmdb_get(
-                f'{TMDB_BASE_URL}/movie/top_rated?api_key={TMDB_API_KEY}&language={lang}',
-                timeout=2.5
-            )
-            if top_res is not None and top_res.status_code == 200:
-                top_rated_movies = [
-                    {
-                        'id': str(m.get('id', '')),
-                        'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(m.get('original_title') or m.get('title', '')))}",
-                        'title': m.get('title') or m.get('original_title', ''),
-                        'original_title': m.get('original_title', ''),
-                        'poster': format_poster(m.get('poster_path')),
-                        'backdrop': format_backdrop(m.get('backdrop_path') or m.get('poster_path')),
-                        'rating': round(m.get('vote_average', 0), 1),
-                        'tags': [section_tag('⭐ الأعلى تقييماً', lang), str(m.get('release_date', ''))[:4] if m.get('release_date') else ''],
-                        'type': 'movie',
-                    }
-                    for m in top_res.json().get('results', [])[:10]
-                    if m.get('poster_path')
-                ]
-        except Exception as e:
-            print(f"⚠️ Top Rated Error: {e}")
+        trending_tv = [
+            {
+                'id': str(t.get('id', '')),
+                'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(t.get('original_name') or t.get('name', '')))}",
+                'title': t.get('name') or t.get('original_name', ''),
+                'original_title': t.get('original_name', ''),
+                'poster': format_poster(t.get('poster_path')),
+                'backdrop': format_backdrop(t.get('backdrop_path') or t.get('poster_path')),
+                'rating': round(t.get('vote_average', 0), 1),
+                'tags': ['TMDB', str(t.get('first_air_date', ''))[:4] if t.get('first_air_date') else '2026'],
+                'type': 'tv',
+            }
+            for t in fetched['trending_tv'][:20]
+            if t.get('poster_path')
+        ]
 
-        try:
-            action_url = f'{TMDB_BASE_URL}/discover/movie?api_key={TMDB_API_KEY}&with_genres=28&sort_by=popularity.desc&language={lang}'
-            action_res = tmdb_get(action_url, timeout=2.5)
-            if action_res is not None and action_res.status_code == 200:
-                action_movies = [
-                    {
-                        'id': str(m.get('id', '')),
-                        'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(m.get('original_title') or m.get('title', '')))}",
-                        'title': m.get('title') or m.get('original_title', ''),
-                        'original_title': m.get('original_title', ''),
-                        'poster': format_poster(m.get('poster_path')),
-                        'backdrop': format_backdrop(m.get('backdrop_path') or m.get('poster_path')),
-                        'rating': round(m.get('vote_average', 0), 1),
-                        'tags': [section_tag('💥 أكشن', lang), str(m.get('release_date', ''))[:4] if m.get('release_date') else ''],
-                        'type': 'movie',
-                    }
-                    for m in action_res.json().get('results', [])[:10]
-                    if m.get('poster_path')
-                ]
-        except Exception as e:
-            print(f"⚠️ Action Movies Error: {e}")
+        top_rated_movies = [
+            {
+                'id': str(m.get('id', '')),
+                'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(m.get('original_title') or m.get('title', '')))}",
+                'title': m.get('title') or m.get('original_title', ''),
+                'original_title': m.get('original_title', ''),
+                'poster': format_poster(m.get('poster_path')),
+                'backdrop': format_backdrop(m.get('backdrop_path') or m.get('poster_path')),
+                'rating': round(m.get('vote_average', 0), 1),
+                'tags': [section_tag('⭐ الأعلى تقييماً', lang), str(m.get('release_date', ''))[:4] if m.get('release_date') else ''],
+                'type': 'movie',
+            }
+            for m in fetched['top_rated'][:20]
+            if m.get('poster_path')
+        ]
 
-        try:
-            family_url = f'{TMDB_BASE_URL}/discover/movie?api_key={TMDB_API_KEY}&with_genres=16,10751&sort_by=popularity.desc&language={lang}'
-            family_res = tmdb_get(family_url, timeout=2.5)
-            if family_res is not None and family_res.status_code == 200:
-                family_animation = [
-                    {
-                        'id': str(m.get('id', '')),
-                        'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(m.get('original_title') or m.get('title', '')))}",
-                        'title': m.get('title') or m.get('original_title', ''),
-                        'original_title': m.get('original_title', ''),
-                        'poster': format_poster(m.get('poster_path')),
-                        'backdrop': format_backdrop(m.get('backdrop_path') or m.get('poster_path')),
-                        'rating': round(m.get('vote_average', 0), 1),
-                        'tags': [section_tag('🍿 عائلي', lang), str(m.get('release_date', ''))[:4] if m.get('release_date') else ''],
-                        'type': 'movie',
-                    }
-                    for m in family_res.json().get('results', [])[:10]
-                    if m.get('poster_path')
-                ]
-        except Exception as e:
-            print(f"⚠️ Family Animation Error: {e}")
+        action_movies = [
+            {
+                'id': str(m.get('id', '')),
+                'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(m.get('original_title') or m.get('title', '')))}",
+                'title': m.get('title') or m.get('original_title', ''),
+                'original_title': m.get('original_title', ''),
+                'poster': format_poster(m.get('poster_path')),
+                'backdrop': format_backdrop(m.get('backdrop_path') or m.get('poster_path')),
+                'rating': round(m.get('vote_average', 0), 1),
+                'tags': [section_tag('💥 أكشن', lang), str(m.get('release_date', ''))[:4] if m.get('release_date') else ''],
+                'type': 'movie',
+            }
+            for m in fetched['action'][:20]
+            if m.get('poster_path')
+        ]
 
-        try:
-            kdrama_url = f'{TMDB_BASE_URL}/discover/tv?api_key={TMDB_API_KEY}&with_original_language=ko&sort_by=popularity.desc&language={lang}'
-            kdrama_res = tmdb_get(kdrama_url, timeout=2.5)
-            if kdrama_res is not None and kdrama_res.status_code == 200:
-                kdrama_series = [
-                    {
-                        'id': str(t.get('id', '')),
-                        'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(t.get('original_name') or t.get('name', '')))}",
-                        'title': t.get('name') or t.get('original_name', ''),
-                        'original_title': t.get('original_name', ''),
-                        'poster': format_poster(t.get('poster_path')),
-                        'backdrop': format_backdrop(t.get('backdrop_path') or t.get('poster_path')),
-                        'rating': round(t.get('vote_average', 0), 1),
-                        'tags': [section_tag('🌟 كوري', lang), str(t.get('first_air_date', ''))[:4] if t.get('first_air_date') else ''],
-                        'type': 'tv',
-                    }
-                    for t in kdrama_res.json().get('results', [])[:10]
-                    if t.get('poster_path')
-                ]
-        except Exception as e:
-            print(f"⚠️ KDrama Error: {e}")
+        family_animation = [
+            {
+                'id': str(m.get('id', '')),
+                'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(m.get('original_title') or m.get('title', '')))}",
+                'title': m.get('title') or m.get('original_title', ''),
+                'original_title': m.get('original_title', ''),
+                'poster': format_poster(m.get('poster_path')),
+                'backdrop': format_backdrop(m.get('backdrop_path') or m.get('poster_path')),
+                'rating': round(m.get('vote_average', 0), 1),
+                'tags': [section_tag('🍿 عائلي', lang), str(m.get('release_date', ''))[:4] if m.get('release_date') else ''],
+                'type': 'movie',
+            }
+            for m in fetched['family'][:20]
+            if m.get('poster_path')
+        ]
+
+        kdrama_series = [
+            {
+                'id': str(t.get('id', '')),
+                'url': f"{AKWAM_BASE_DOMAIN}/search?q={quote(clean_query_term(t.get('original_name') or t.get('name', '')))}",
+                'title': t.get('name') or t.get('original_name', ''),
+                'original_title': t.get('original_name', ''),
+                'poster': format_poster(t.get('poster_path')),
+                'backdrop': format_backdrop(t.get('backdrop_path') or t.get('poster_path')),
+                'rating': round(t.get('vote_average', 0), 1),
+                'tags': [section_tag('🌟 كوري', lang), str(t.get('first_air_date', ''))[:4] if t.get('first_air_date') else ''],
+                'type': 'tv',
+            }
+            for t in fetched['kdrama'][:20]
+            if t.get('poster_path')
+        ]
 
         # v12.1 (Phase 1 — Tiered Architecture): Akwam fallback removed.
         # If TMDB returns empty trending lists (timeout/rate-limit),
@@ -998,8 +968,8 @@ def get_home():
             sections_list.append({
                 'key': 'action_movies',
                 'title': '💥 قمة الأكشن والإثارة',
-                'has_see_all': False,
-                'see_all_params': {},
+                'has_see_all': True,
+                'see_all_params': {'type': 'movies', 'category': '28', 'page': 1},
                 'items': action_movies,
             })
 
@@ -1007,8 +977,8 @@ def get_home():
             sections_list.append({
                 'key': 'family_animation',
                 'title': '🍿 سينما العائلة والأنيميشن',
-                'has_see_all': False,
-                'see_all_params': {},
+                'has_see_all': True,
+                'see_all_params': {'type': 'movies', 'category': '16', 'page': 1},
                 'items': family_animation,
             })
 
