@@ -109,7 +109,7 @@ def tmdb_get(url, params=None, timeout=4):
 
 # v12.2.7: Larroza's old domain redirects through 9 hops to llaroza.click.
 # Direct domain avoids the redirect chain.
-LARROZA_BASE_DOMAIN = 'https://llaroza.click'
+LARROZA_BASE_DOMAIN = 'https://laroza1.online'
 
 
 # ==============================================================================
@@ -248,9 +248,11 @@ def get_active_akwam_domain():
             allow_redirects=True,
         )
         parsed = urlparse(res.url)
-        return f'{parsed.scheme}://{parsed.netloc}'
+        if 'expireddomains' not in parsed.netloc.lower() and parsed.netloc:
+            return f'{parsed.scheme}://{parsed.netloc}'
     except Exception:
-        return 'https://akwam.site'
+        pass
+    return 'https://ak.sv'
 
 
 AKWAM_BASE_DOMAIN = get_active_akwam_domain()
@@ -551,8 +553,8 @@ def get_config():
             {
                 'name': 'vidlink',
                 'label': 'Vidlink',
-                'rank': 1,                     # رقم 1 للجميع (عربي وأجنبي)
-                'enabled': True,
+                'rank': 4,                     # معطّل مؤقتاً: يرجع روابط fzmovies.cms/net ميتة
+                'enabled': False,
                 'kind': 'tmdb_embed',          # يعمل بـ TMDB ID مباشرة
                 'parser': 'vidlink',           # {stream:{qualities,captions}}
                 'playback_mode': 'direct',     # MP4 خام — بلا بروكسي وبلا Referer
@@ -616,8 +618,8 @@ def get_config():
                 # هاتف المستخدم؛ 403 من مراكز البيانات طبيعي ومتوقع.
                 'name': 'vixsrc',
                 'label': 'Vixsrc',
-                'rank': 3,
-                'enabled': False,
+                'rank': 1,
+                'enabled': True,
                 'kind': 'tmdb_embed',
                 'parser': 'vixsrc',
                 'playback_mode': 'direct',     # master m3u8 يحمل tokenه في الرابط
@@ -649,8 +651,8 @@ def get_config():
                 # ==============================================================
                 'name': 'vidfast',
                 'label': 'Vidfast',
-                'rank': 4,
-                'enabled': False,
+                'rank': 2,
+                'enabled': True,
                 'kind': 'tmdb_embed',
                 'parser': 'vidfast',           # القاعدة المرحلية (stage1 → stage2 → dec)
                 'playback_mode': 'proxy',      # m3u8 يحتاج Referer/Origin على كل مقطع
@@ -679,8 +681,8 @@ def get_config():
                 # يعمل محلياً من هاتف المستخدم.
                 'name': 'vidcore',
                 'label': 'Vidcore',
-                'rank': 5,
-                'enabled': False,
+                'rank': 3,
+                'enabled': True,
                 'kind': 'tmdb_embed',
                 'parser': 'vidfast',           # نفس القاعدة المرحلية العامة
                 'playback_mode': 'proxy',
