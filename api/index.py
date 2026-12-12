@@ -243,7 +243,7 @@ def get_vault_session(site_key, target_url):
 def get_active_akwam_domain():
     try:
         res = requests.get(
-            'https://akwam.ss/',
+            'https://ak.sv/',
             headers=TMDB_HEADERS,
             timeout=3,
             allow_redirects=True,
@@ -253,7 +253,7 @@ def get_active_akwam_domain():
             return f'{parsed.scheme}://{parsed.netloc}'
     except Exception:
         pass
-    return 'https://akwam.ss'
+    return 'https://ak.sv'
 
 
 AKWAM_BASE_DOMAIN = get_active_akwam_domain()
@@ -393,6 +393,71 @@ def get_config():
         'version': '13.6.0-HardenedCache',
         'providers': [
             {
+                'name': 'akwam',
+                'domain': AKWAM_BASE_DOMAIN,
+                'search_path': '/search?q={query}',
+                'catalog_path': '/movies?page={page}&section={section}',
+                'series_catalog_path': '/series?page={page}&section={section}',
+                'card_selector': 'div.entry-box',
+                'movie_selector': 'a[href*=/movie/]',
+                'series_selector': 'a[href*=/series/]',
+                'ep_selector': 'a[href*=/episode/]',
+                'watch_selector': 'a[href*=/watch/], a.link-btn',
+                'link_regex': r'https?://[^\s"\'<>]+\.(?:mp4)[^\s"\'<>]*',
+                'requires_unpack': False,
+                'active_headers': akwam_headers,
+                # v13.1: Server-controllable extraction fields
+                'card_url_selector': 'a[href]',
+                'card_title_selector': 'img[alt]',
+                'card_poster_selector': 'img',
+                'card_poster_attr': 'data-src',
+                'match_threshold': 0.65,
+                'extractor_script': r"""
+                    (function() {
+                        var match = __HTML__.match(/https?:\/\/[^\s"'<>]+\.(?:mp4)[^\s"'<>]*/i);
+                        if (match) {
+                            return {
+                                url: match[0],
+                                referer: __PAGE_URL__,
+                                quality: '1080p FHD'
+                            };
+                        }
+                        return null;
+                    })();
+                """
+            },
+            {
+                'name': 'larroza',
+                'domain': LARROZA_BASE_DOMAIN,
+                'search_path': '/search.php?keywords={query}',
+                'catalog_path': '/newvideos1.php?page={page}',
+                'series_catalog_path': '/moslslat4.php?page={page}',
+                'card_selector': 'a[href*=video.php]',
+                'iframe_selector': 'iframe',
+                'link_regex': r'https?://[^\s"\'<>]+\.(?:m3u8|mp4)[^\s"\'<>]*',
+                'requires_unpack': True,
+                'active_headers': larroza_headers,
+                # v13.1: Server-controllable extraction fields
+                'card_url_selector': 'a[href]',
+                'card_title_selector': 'img[alt]',
+                'card_poster_selector': 'img',
+                'card_poster_attr': 'data-echo',
+                'match_threshold': 0.55,
+                'extractor_script': r"""
+                    (function() {
+                        var match = __HTML__.match(/https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)[^\s"'<>]*/i);
+                        if (match) {
+                            return {
+                                url: match[0],
+                                referer: __PAGE_URL__,
+                                quality: match[0].indexOf('.m3u8') !== -1 ? 'HLS' : '1080p'
+                            };
+                        }
+                        return null;
+                    })();
+                """
+            },
+            {
                 'name': 'egybest',
                 'domain': EGYBEST_BASE_DOMAIN,
                 'search_path': '/search/{query}',
@@ -404,8 +469,38 @@ def get_config():
                 'match_threshold': 0.65,
                 'active_headers': egybest_headers,
             },
-
-
+            {
+                # v12.3: Moviz-Time re-enabled with requires_webview=true.
+                # FirePlayer JS generates the stream URL at runtime via vhash.
+                # We load the iframe page in a hidden WebView, let FirePlayer
+                # + JWPlayer initialize naturally, and intercept the actual
+                # m3u8 URL via shouldInterceptRequest. This is the universal
+                # approach for ANY JS-driven player framework.
+                'name': 'moviz-time',
+                'domain': 'https://moviz-time.cfd',
+                'search_path': '/?s={query}',
+                'card_selector': 'article.pinbox .thumb a, h2.title-2 a, h3.title-2 a, article.pinbox a[href]',
+                'iframe_selector': 'iframe, iframe[data-src], [data-src], [data-url], [data-link]',
+                'link_regex': r'https?://[^\s"\'<>]+\.(?:m3u8|mp4|txt)[^\s"\'<>]*',
+                'requires_unpack': False,
+                'ajax_required': False,
+                'requires_webview': True,  # ← v12.3: uses JsStreamExtractor
+                'series_selector': 'article.pinbox a[href]',
+                'active_headers': moviz_headers,
+                'extractor_script': r"""
+                    (function() {
+                        var match = __HTML__.match(/https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4|txt)[^\s"'<>]*/i);
+                        if (match) {
+                            return {
+                                url: match[0],
+                                referer: __PAGE_URL__,
+                                quality: 'Auto'
+                            };
+                        }
+                        return null;
+                    })();
+                """
+            },
             {
                 'name': 'qfilm',
                 'domain': 'https://a.qfilm.tv',
@@ -470,6 +565,66 @@ def get_config():
         #   المتغيرات المتاحة في القوالب: {tmdb} {enc} {seed} {title} {year}
         #                  {imdb} {season} {episode}
         'stream_providers': [
+            {
+                'name': 'vidlink_web',
+                'label': 'Vidlink HD',
+                'rank': 1,
+                'enabled': True,
+                'kind': 'tmdb_embed',
+                'parser': 'webview_embed',
+                'playback_mode': 'proxy',
+                'enc_api': '',
+                'movie_api': 'https://vidlink.pro/movie/{tmdb}?autoplay=true',
+                'tv_api': 'https://vidlink.pro/tv/{tmdb}/{season}/{episode}?autoplay=true',
+                'fetch_referer': 'https://vidlink.pro/',
+                'playback_headers': {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                    'Referer': 'https://vidlink.pro/',
+                    'Origin': 'https://vidlink.pro',
+                },
+                'timeout_ms': 10000,
+                'cache_ttl_sec': 3600,
+            },
+            {
+                'name': 'vidfast_web',
+                'label': 'Vidfast HD',
+                'rank': 2,
+                'enabled': True,
+                'kind': 'tmdb_embed',
+                'parser': 'webview_embed',
+                'playback_mode': 'proxy',
+                'enc_api': '',
+                'movie_api': 'https://vidfast.pro/movie/{tmdb}?autoPlay=true',
+                'tv_api': 'https://vidfast.pro/tv/{tmdb}/{season}/{episode}?autoPlay=true',
+                'fetch_referer': 'https://vidfast.pro/',
+                'playback_headers': {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                    'Referer': 'https://vidfast.pro/',
+                    'Origin': 'https://vidfast.pro',
+                },
+                'timeout_ms': 10000,
+                'cache_ttl_sec': 3600,
+            },
+            {
+                'name': 'vidsrc_pm',
+                'label': 'Vidsrc Global',
+                'rank': 3,
+                'enabled': True,
+                'kind': 'tmdb_embed',
+                'parser': 'webview_embed',
+                'playback_mode': 'proxy',
+                'enc_api': '',
+                'movie_api': 'https://vidsrc.pm/embed/movie/{tmdb}',
+                'tv_api': 'https://vidsrc.pm/embed/tv/{tmdb}/{season}/{episode}',
+                'fetch_referer': 'https://vidsrc.pm/',
+                'playback_headers': {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                    'Referer': 'https://vidsrc.pm/',
+                    'Origin': 'https://vidsrc.pm',
+                },
+                'timeout_ms': 10000,
+                'cache_ttl_sec': 3600,
+            },
             {
                 'name': 'vidlink',
                 'label': 'Vidlink',
