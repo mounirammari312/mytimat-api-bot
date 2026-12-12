@@ -575,7 +575,7 @@ def get_config():
                 'name': 'vidlink',
                 'label': 'Vidlink',
                 'rank': 4,                     # معطّل مؤقتاً: يرجع روابط fzmovies.cms/net ميتة
-                'enabled': True,
+                'enabled': False,
                 'kind': 'tmdb_embed',          # يعمل بـ TMDB ID مباشرة
                 'parser': 'vidlink',           # {stream:{qualities,captions}}
                 'playback_mode': 'direct',     # MP4 خام — بلا بروكسي وبلا Referer
