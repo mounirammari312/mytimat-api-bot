@@ -243,7 +243,7 @@ def get_vault_session(site_key, target_url):
 def get_active_akwam_domain():
     try:
         res = requests.get(
-            'https://ak.sv/',
+            'https://akwam.ss/',
             headers=TMDB_HEADERS,
             timeout=3,
             allow_redirects=True,
@@ -253,7 +253,7 @@ def get_active_akwam_domain():
             return f'{parsed.scheme}://{parsed.netloc}'
     except Exception:
         pass
-    return 'https://ak.sv'
+    return 'https://akwam.ss'
 
 
 AKWAM_BASE_DOMAIN = get_active_akwam_domain()
@@ -393,6 +393,23 @@ def get_config():
         'version': '13.6.0-HardenedCache',
         'providers': [
             {
+                'name': 'egybest',
+                'domain': EGYBEST_BASE_DOMAIN,
+                'search_path': '/search/{query}',
+                'card_selector': 'mtdb',
+                'link_regex': r'https?://[^\s"\'<>]+\.(?:m3u8|mp4)[^\s"\'<>]*',
+                'requires_unpack': True,
+                'ajax_required': False,
+                'mtdb_mode': True,
+                'match_threshold': 0.65,
+                'active_headers': egybest_headers,
+            },
+
+
+
+
+            
+            {
                 'name': 'akwam',
                 'domain': AKWAM_BASE_DOMAIN,
                 'search_path': '/search?q={query}',
@@ -457,18 +474,7 @@ def get_config():
                     })();
                 """
             },
-            {
-                'name': 'egybest',
-                'domain': EGYBEST_BASE_DOMAIN,
-                'search_path': '/search/{query}',
-                'card_selector': 'mtdb',
-                'link_regex': r'https?://[^\s"\'<>]+\.(?:m3u8|mp4)[^\s"\'<>]*',
-                'requires_unpack': True,
-                'ajax_required': False,
-                'mtdb_mode': True,
-                'match_threshold': 0.65,
-                'active_headers': egybest_headers,
-            },
+            
             {
                 # v12.3: Moviz-Time re-enabled with requires_webview=true.
                 # FirePlayer JS generates the stream URL at runtime via vhash.
