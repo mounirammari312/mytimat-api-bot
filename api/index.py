@@ -110,6 +110,7 @@ def tmdb_get(url, params=None, timeout=4):
 # v12.2.7: Larroza's old domain redirects through 9 hops to llaroza.click.
 # Direct domain avoids the redirect chain.
 LARROZA_BASE_DOMAIN = 'https://laroza1.online'
+EGYBEST_BASE_DOMAIN = 'https://www.egybest.co.in'
 
 
 # ==============================================================================
@@ -347,6 +348,7 @@ def index():
         'active_domains': {
             'akwam': AKWAM_BASE_DOMAIN,
             'larroza': LARROZA_BASE_DOMAIN,
+            'egybest': EGYBEST_BASE_DOMAIN,
         },
         'version': '13.6.0-HardenedCache',
     })
@@ -384,6 +386,7 @@ def get_config():
     larroza_headers = get_vault_session("larroza", LARROZA_BASE_DOMAIN)
     moviz_headers = get_vault_session("moviz", "https://moviz-time.cfd")
     qfilm_headers = get_vault_session("qfilm", "https://a.qfilm.tv")
+    egybest_headers = get_vault_session("egybest", EGYBEST_BASE_DOMAIN)
 
     return jsonify({
         'status': 'success',
@@ -453,6 +456,18 @@ def get_config():
                         return null;
                     })();
                 """
+            },
+            {
+                'name': 'egybest',
+                'domain': EGYBEST_BASE_DOMAIN,
+                'search_path': '/search/{query}',
+                'card_selector': 'mtdb',
+                'link_regex': r'https?://[^\s"\'<>]+\.(?:m3u8|mp4)[^\s"\'<>]*',
+                'requires_unpack': True,
+                'ajax_required': False,
+                'mtdb_mode': True,
+                'match_threshold': 0.65,
+                'active_headers': egybest_headers,
             },
             {
                 # v12.3: Moviz-Time re-enabled with requires_webview=true.
@@ -1255,6 +1270,7 @@ def search():
                     'larroza': f"{LARROZA_BASE_DOMAIN}/search.php?keywords={quote(search_target)}",
                     'moviz-time': f"https://moviz-time.cfd/?s={quote(search_target)}",
                     'qfilm': f"https://a.qfilm.tv/search.php?keywords={quote(search_target)}",
+                    'egybest': f"{EGYBEST_BASE_DOMAIN}/search/{quote(search_target)}",
                 }
 
                 items.append({
